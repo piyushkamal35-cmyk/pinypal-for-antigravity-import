@@ -37,9 +37,7 @@ export const getAiClient = (): GoogleGenAI | null => {
     ? new GoogleGenAI({
         apiKey,
         httpOptions: {
-          headers: {
-            "User-Agent": "aistudio-build",
-          },
+          timeout: 12000,
         },
       })
     : null;
@@ -105,8 +103,8 @@ function extractErrorDetails(err: unknown): { status: number; message: string } 
 
 function isRetryableTransientError(status: number, message: string): boolean {
   return (
-    [429, 503].includes(status) ||
-    /503|high demand|quota|UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(message)
+    [429, 503, 504].includes(status) ||
+    /503|504|timeout|timed out|aborted|high demand|quota|UNAVAILABLE|RESOURCE_EXHAUSTED/i.test(message)
   );
 }
 
@@ -168,7 +166,13 @@ export async function generateContentWithFallback(
     throw new Error("No Gemini API Key provided");
   }
 
-  const models = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+  const models = [
+    "gemini-4-helium",
+    "gemini-4-hydrogen",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-3.1-flash-lite",
+  ];
   let lastError: unknown = null;
 
   for (const model of models) {
@@ -178,6 +182,7 @@ export async function generateContentWithFallback(
       } catch (err: unknown) {
         lastError = err;
         const { status, message } = extractErrorDetails(err);
+        console.warn(`Gemini attempt failed (${model}, attempt ${attempt + 1}):`, status, message);
 
         if (isRetryableTransientError(status, message) && attempt === 0) {
           await new Promise<void>((resolve) =>
